@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+from contextlib import suppress
 from typing import List, Optional, Callable, Union
 
 from websockets.sync.client import connect as sync_connect
@@ -151,11 +152,10 @@ class AsyncWebSocket(BaseWebSocket):
         if self.verbose:
             print("Listening for messages...")
 
-        # Start heartbeat subscription task
-        if self._heartbeat_task is None:
-            self._heartbeat_task = asyncio.create_task(self._periodic_subscribe())
-
         while True:
+            # Start heartbeat subscription task
+            if self._heartbeat_task is None:
+                self._heartbeat_task = asyncio.create_task(self._periodic_subscribe())
             try:
                 async for message in self._ws:
                     message_json = json.loads(message)
@@ -195,6 +195,8 @@ class AsyncWebSocket(BaseWebSocket):
                 self.logger.info("Attempting to reconnect...")
                 if self.verbose:
                     print("Attempting to reconnect...")
+
+                await self.close()
                 await asyncio.sleep(3)  # backoff
                 await self._connect()
 
@@ -202,9 +204,12 @@ class AsyncWebSocket(BaseWebSocket):
         """Close the WebSocket connection."""
         if self._heartbeat_task:
             self._heartbeat_task.cancel()
+            self._heartbeat_task = None
 
         if self._ws is not None:  # and not self._ws.closed:
-            await self._ws.close()
+            with suppress(Exception):
+                await self._ws.close()
+            self._ws = None
             self.logger.info("WebSocket connection closed.")
             if self.verbose:
                 print("WebSocket connection closed.")
